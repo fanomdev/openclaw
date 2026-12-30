@@ -9,6 +9,7 @@ import {
   requireString,
   waitForChatScrollIdle,
 } from "./chat-flow.test-support.ts";
+import { installPaintedFrames } from "./painted-frames.test-support.ts";
 const suite = createChatFlowE2eSuite();
 type SendMotionFrame = {
   y: number | null;
@@ -18,8 +19,6 @@ type SendMotionFrame = {
   scrollTop: number;
   scrollHeight: number;
   clientHeight: number;
-  blockTop: number | null;
-  blockHeight: number | null;
   transform: string | null;
 };
 type SendMotionScroll = { behavior?: ScrollBehavior; jump: number; remaining: number };
@@ -39,13 +38,14 @@ type FirstWheelProbe = {
 };
 
 async function observeSendMotion(page: Page, prompt: string) {
+  await installPaintedFrames(page);
   await page.evaluate((text) => {
     const thread = document.querySelector<HTMLElement>(".chat-thread")!;
     const scrollTo = thread.scrollTo.bind(thread);
     const probe: SendMotionProbe = { frames: [], scrolls: [], stop: () => {} };
     window.openclawSendMotion = probe;
     let firstBubble: HTMLElement | undefined;
-    let frame = 0;
+    let stopped = false;
     thread.scrollTo = function (options?: ScrollToOptions | number, y?: number) {
       const before = this.scrollTop;
       const remaining = this.scrollHeight - before - this.clientHeight;
@@ -65,7 +65,6 @@ async function observeSendMotion(page: Page, prompt: string) {
         (element) => element.dataset.messageText === text,
       );
       firstBubble ??= bubble;
-      const block = bubble?.closest<HTMLElement>(".chat-virtual-block");
       const bounds = bubble?.getBoundingClientRect();
       const style = bubble ? getComputedStyle(bubble) : undefined;
       probe.frames.push({
@@ -76,14 +75,14 @@ async function observeSendMotion(page: Page, prompt: string) {
         scrollTop: thread.scrollTop,
         scrollHeight: thread.scrollHeight,
         clientHeight: thread.clientHeight,
-        blockTop: block?.getBoundingClientRect().top ?? null,
-        blockHeight: block?.getBoundingClientRect().height ?? null,
         transform: style?.transform ?? null,
       });
-      frame = requestAnimationFrame(sample);
+      if (!stopped) {
+        window.requestPaintedFrame(sample);
+      }
     };
     probe.stop = () => {
-      cancelAnimationFrame(frame);
+      stopped = true;
       thread.scrollTo = scrollTo;
     };
     sample();
@@ -116,9 +115,9 @@ async function finishSendMotion(page: Page, reducedMotion: string) {
             !previous || (frame.y !== null && previous.y !== null && frame.y <= previous.y + 1)
           );
         }),
-        smoothFromDistance: scrolls.some(
-          (scroll) => scroll.behavior === "smooth" && scroll.remaining > 8,
-        ),
+        smoothFromDistance:
+          new Set(visible.map((frame) => frame.y)).size > 3 &&
+          visible[0]!.y! - visible.at(-1)!.y! > 8,
       },
       JSON.stringify({
         scrolls,
