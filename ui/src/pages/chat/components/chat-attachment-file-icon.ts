@@ -185,6 +185,18 @@ const FILE_ICON_FAMILIES = [
     mimeTypes: ["application/yaml", "text/yaml", "application/x-yaml", "text/x-yaml"],
     compact: "yaml",
   },
+  {
+    family: "model",
+    accent: "#38BDF8",
+    extensions: ["glb", "stl", "obj", "step", "stp"],
+    mimeTypes: ["model/gltf-binary", "model/stl", "model/obj", "model/step"],
+  },
+  {
+    family: "circuit",
+    accent: "#3FA66B",
+    extensions: ["kicad_pcb", "kicad_sch"],
+    mimeTypes: ["application/x-kicad-pcb", "application/x-kicad-schematic"],
+  },
 ] as const;
 
 type AttachmentFileIconFamily = (typeof FILE_ICON_FAMILIES)[number]["family"];

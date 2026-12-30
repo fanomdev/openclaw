@@ -1,18 +1,34 @@
 import type { JSX as SolidJSX } from "@solidjs/web";
-import { For, Match, Show, Switch, createMemo, onCleanup, refresh } from "solid-js";
+import {
+  For,
+  Match,
+  Show,
+  Switch,
+  createMemo,
+  createSignal,
+  onCleanup,
+  onSettled,
+  refresh,
+} from "solid-js";
 import { registerChatComposerEnglish } from "../../../i18n/locales/en-chat-composer.ts";
 import { registerChatMediaEnglish } from "../../../i18n/locales/en-chat-media.ts";
 import { t, registerEnglishCatalog } from "../../../lib/reactive/i18n.ts";
 import "./chat-audio-player.tsx";
 import "./chat-svg-attachment.tsx";
 import "./chat-video-player.tsx";
-import { CompactAttachmentCard } from "./chat-attachment-card-solid.tsx";
+import { AttachmentCardHeader, CompactAttachmentCard } from "./chat-attachment-card-solid.tsx";
 import {
   isCrossOriginHttpSource,
   safeAttachmentHref,
   safePlainTextAttachmentHref,
   safeMediaAttachmentHref,
 } from "./chat-attachment-href.ts";
+import { DOCUMENT_PREVIEW_MAX_BYTES } from "./chat-document-preview.ts";
+import {
+  createFilePreviewRendererForName,
+  FilePluginPreview,
+} from "./chat-file-plugin-preview.tsx";
+import type { FileViewControls } from "./chat-file-reader-controls.ts";
 import { openResolvedImage } from "./chat-image-presentation.ts";
 import {
   shouldDeferAttachmentCard,
@@ -373,6 +389,43 @@ function createAttachmentPresentation(
   return model;
 }
 
+function InlinePluginAttachmentPreview(props: {
+  renderer: NonNullable<FileViewControls["filePreviewRenderer"]>;
+  label: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  source: string;
+  downloadHref?: string;
+  onExpand?: () => void;
+  onFailure: () => void;
+  onLoaded?: () => void;
+}): SolidJSX.Element {
+  onSettled(() => {
+    props.onLoaded?.();
+  });
+  return (
+    <div class="chat-assistant-attachment-card chat-assistant-attachment-card--document chat-assistant-attachment-card--plugin-preview">
+      <AttachmentCardHeader
+        kind="document"
+        label={props.label}
+        mimeType={props.mimeType}
+        sizeBytes={props.sizeBytes}
+        downloadHref={props.downloadHref}
+        onExpand={props.onExpand}
+        visualMode="preview-with-favicon"
+      />
+      <div class="chat-assistant-attachment-card__plugin-stage">
+        <FilePluginPreview
+          renderer={props.renderer}
+          name={props.label}
+          source={props.source}
+          onFailure={props.onFailure}
+        />
+      </div>
+    </div>
+  );
+}
+
 function AttachmentContent(
   props: AttachmentProps & {
     item: AttachmentItem;
@@ -425,6 +478,26 @@ function AttachmentContent(
     return sourceUrl && !isCrossOriginHttpSource(sourceUrl) ? sourceUrl : undefined;
   };
   const ready = () => !props.admission || Boolean(model().media);
+  const [failedPluginSource, setFailedPluginSource] = createSignal<string | undefined>(undefined);
+  const pluginPreviewRenderer = createFilePreviewRendererForName(() => {
+    if (
+      (props.presentation ?? "inline") !== "inline" ||
+      attachment().kind !== "document" ||
+      model().pastedText ||
+      model().imageAttachment
+    ) {
+      return undefined;
+    }
+    const sizeBytes = model().media?.sizeBytes ?? attachment().sizeBytes;
+    if (sizeBytes !== undefined && sizeBytes > DOCUMENT_PREVIEW_MAX_BYTES) {
+      return undefined;
+    }
+    return { name: attachment().label, mimeType: attachment().mimeType };
+  });
+  const pluginPreviewSource = () => {
+    const src = model().safeAttachmentUrl;
+    return src && !isCrossOriginHttpSource(src) ? src : undefined;
+  };
   let localPoster: { scope: string; key: string; savedUrl?: string } | undefined;
   const videoScope = () =>
     scope(props.options.messageSendId, attachment().label, attachment().mimeType, props.gallery);
@@ -629,6 +702,33 @@ function AttachmentContent(
           prop:onFallbackExpand={model().openAttachmentSidebar}
           prop:onMediaLoaded={props.onAssistantAttachmentLoaded}
         />
+      </Match>
+      <Match
+        when={
+          ready() &&
+          pluginPreviewRenderer() &&
+          pluginPreviewSource() &&
+          failedPluginSource() !== pluginPreviewSource()
+            ? {
+                renderer: pluginPreviewRenderer()!,
+                source: pluginPreviewSource()!,
+              }
+            : undefined
+        }
+      >
+        {(inlinePreview) => (
+          <InlinePluginAttachmentPreview
+            renderer={inlinePreview().renderer}
+            label={attachment().label}
+            mimeType={attachment().mimeType}
+            sizeBytes={model().media?.sizeBytes ?? attachment().sizeBytes}
+            source={inlinePreview().source}
+            downloadHref={model().safeAttachmentUrl}
+            onExpand={model().openAttachmentSidebar}
+            onFailure={() => setFailedPluginSource(inlinePreview().source)}
+            onLoaded={props.onAssistantAttachmentLoaded}
+          />
+        )}
       </Match>
     </Switch>
   );

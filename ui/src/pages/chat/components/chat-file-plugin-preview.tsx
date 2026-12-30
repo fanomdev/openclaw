@@ -18,33 +18,28 @@ import type {
   FileSidebarContent,
 } from "./chat-sidebar-content-types.ts";
 
-export function createFilePreviewRenderer(content: () => ChatDetailPanelContent | null) {
+export function createFilePreviewRendererForName(
+  target: () => { name: string; mimeType?: string } | undefined,
+) {
   const plugins = useOptionalApplication()?.plugins;
   const runtime = plugins && sharedPluginsProjection(plugins);
   return createMemo(() => {
-    const file = content();
-    let name: string;
-    if (file?.kind === "file" && file.sessionFileSource) {
-      if (
-        file.mimeType === "text/markdown" ||
-        /\.(?:md|markdown|mkd)$/i.test(file.name) ||
-        isHtmlDocument(file.mimeType ?? "", file.name) ||
-        isSvgImageMediaPath(file.name, file.mimeType)
-      ) {
-        return undefined;
-      }
-      name = file.name;
-    } else if (
-      file?.kind === "markdown" &&
-      file.fileDownload &&
-      file.file &&
-      (file.file.sizeBytes ?? 0) <= DOCUMENT_PREVIEW_MAX_BYTES
-    ) {
-      name = file.fileDownload.name;
-    } else {
+    const item = target();
+    if (!item) {
       return undefined;
     }
-    const extension = name.match(/\.([a-z0-9_-]+)$/i)?.[1]?.toLowerCase();
+    const mimeType = item.mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+    if (
+      mimeType === "text/markdown" ||
+      /\.(?:md|markdown|mkd)$/i.test(item.name) ||
+      mimeType === "application/pdf" ||
+      /\.pdf$/i.test(item.name) ||
+      isHtmlDocument(mimeType, item.name) ||
+      isSvgImageMediaPath(item.name, mimeType)
+    ) {
+      return undefined;
+    }
+    const extension = item.name.match(/\.([a-z0-9_-]+)$/i)?.[1]?.toLowerCase();
     if (!extension) {
       return undefined;
     }
@@ -56,10 +51,35 @@ export function createFilePreviewRenderer(content: () => ChatDetailPanelContent 
   });
 }
 
+export function createFilePreviewRenderer(content: () => ChatDetailPanelContent | null) {
+  return createFilePreviewRendererForName(() => {
+    const file = content();
+    if (file?.kind === "file" && file.sessionFileSource) {
+      return { name: file.name, mimeType: file.mimeType ?? undefined };
+    }
+    if (
+      file?.kind === "markdown" &&
+      file.fileDownload &&
+      file.file &&
+      (file.file.sizeBytes ?? 0) <= DOCUMENT_PREVIEW_MAX_BYTES
+    ) {
+      return { name: file.fileDownload.name };
+    }
+    if (
+      file?.kind === "attachment" &&
+      (file.attachmentKind ?? "document") === "document" &&
+      (file.sizeBytes ?? 0) <= DOCUMENT_PREVIEW_MAX_BYTES
+    ) {
+      return { name: file.title, mimeType: file.mimeType ?? undefined };
+    }
+    return undefined;
+  });
+}
+
 export function FilePluginPreview(props: {
   renderer?: FileViewControls["filePreviewRenderer"];
   name: string;
-  source?: FilePreviewSource | FileSidebarContent;
+  source?: FilePreviewSource | FileSidebarContent | string;
   active?: boolean;
   onFailure?: () => void;
   children?: Element;
@@ -86,7 +106,7 @@ export function FilePluginPreview(props: {
           props.onFailure?.();
         };
         onSettled(() => {
-          if ("content" in file) {
+          if (typeof file !== "string" && "content" in file) {
             const encoded = new TextEncoder().encode(file.content);
             if (encoded.byteLength > DOCUMENT_PREVIEW_MAX_BYTES) {
               fail();

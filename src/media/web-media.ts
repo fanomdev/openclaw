@@ -25,6 +25,7 @@ import { captureOpenClawStateWorkerContext } from "../state/openclaw-state-worke
 import type { OpenClawStateWorkerContext } from "../state/openclaw-state-worker-context.types.js";
 import { resolveUserPath } from "../utils.js";
 import { readOutboundMediaFile } from "./bounded-read-file.js";
+import { confirmCadMime } from "./cad-media.js";
 import { readRemoteMediaBuffer } from "./fetch.js";
 import {
   pruneGeneratedHtmlProvenance,
@@ -714,7 +715,9 @@ async function loadWebMediaInternal(
   const validateHostReadMedia = hostReadCapability || explicitHtmlPublication;
   const sniffedMime = validateHostReadMedia ? await detectMime({ buffer: data }) : undefined;
   const mime =
-    (await detectMime({ buffer: data, filePath: mediaUrl })) ?? confirmPatchMime(mediaUrl, data);
+    (await detectMime({ buffer: data, filePath: mediaUrl })) ??
+    confirmPatchMime(mediaUrl, data) ??
+    confirmCadMime(mediaUrl, data);
   const kind = kindFromMime(mime);
   if (validateHostReadMedia) {
     assertHostReadMediaAllowed({

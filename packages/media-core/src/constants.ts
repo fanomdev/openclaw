@@ -28,6 +28,9 @@ export function mediaKindFromMime(mime?: string | null): MediaKind | undefined {
   if (mime.startsWith("application/")) {
     return "document";
   }
+  if (mime.startsWith("model/")) {
+    return "document";
+  }
   return undefined;
 }
 
