@@ -440,9 +440,16 @@ describe("Codex app-server steering queue", () => {
       ...options,
       currentInboundContext: { text: "", refreshQueuedMessage: async () => ({ prompt: caption }) },
     });
+    const third = queue.queue("quoted photo", {
+      ...options,
+      currentInboundContext: {
+        text: "",
+        refreshQueuedMessage: async () => ({ prompt: "withdrawn", attachments: { images: [] } }),
+      },
+    });
     caption = "updated second";
     const settled = vi.fn();
-    const delivery = Promise.all([first, second]).then(settled);
+    const delivery = Promise.all([first, second, third]).then(settled);
     await vi.advanceTimersByTimeAsync(5);
 
     expect(settled).not.toHaveBeenCalled();
@@ -459,6 +466,7 @@ describe("Codex app-server steering queue", () => {
           { type: "image", url: `data:image/png;base64,${image.data}` },
           { type: "text", text: "updated second", text_elements: [] },
           { type: "image", url: `data:image/png;base64,${image.data}` },
+          { type: "text", text: "withdrawn", text_elements: [] },
         ],
         clientUserMessageId: "openclaw:turn-1:steer:1",
       },

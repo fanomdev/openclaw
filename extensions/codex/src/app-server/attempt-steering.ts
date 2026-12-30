@@ -107,7 +107,13 @@ export type CodexSteeringQueueOptions = Pick<
   | "waitForTranscriptCommit"
 > & {
   currentInboundContext?: AgentHarnessQueueMessageOptions["currentInboundContext"] & {
-    refreshQueuedMessage?: (prompt: string) => Promise<{ prompt: string } | undefined>;
+    refreshQueuedMessage?: (prompt: string) => Promise<
+      | {
+          prompt: string;
+          attachments?: Pick<AgentHarnessQueueMessageOptions, "images" | "imageOrder" | "media">;
+        }
+      | undefined
+    >;
   };
 };
 
@@ -308,6 +314,7 @@ export function createCodexSteeringQueue(params: {
             const edit = await item.currentInboundContext.refreshQueuedMessage(item.text);
             if (edit) {
               item.text = edit.prompt;
+              Object.assign(item, edit.attachments);
             }
           }
           prepared.push(
